@@ -137,4 +137,21 @@
         <item>right</item>
         <item>left</item>
     </string-array>
+
+    <string-array name="touchpad_rotation_names">
+        <item>@string/touchpad_rotation_auto</item>
+        <item>@string/touchpad_rotation_off</item>
+        <item>@string/touchpad_rotation_90</item>
+        <item>@string/touchpad_rotation_180</item>
+        <item>@string/touchpad_rotation_270</item>
+        <item>@string/touchpad_rotation_swap_xy</item>
+    </string-array>
+    <string-array name="touchpad_rotation_values" translatable="false">
+        <item>auto</item>
+        <item>off</item>
+        <item>90</item>
+        <item>180</item>
+        <item>270</item>
+        <item>swap_xy</item>
+    </string-array>
 </resources>

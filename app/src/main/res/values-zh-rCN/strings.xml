@@ -284,4 +284,12 @@
     <string name="summary_analog_scrolling">在鼠标模式下选择用哪个摇杆控制鼠标移动</string>
     <string name="summary_seekbar_vibrate_fallback_strength">增强或减弱设备的震动强度</string>
     <string name="analogscroll_none">默认 (两个摇杆都控制鼠标)</string>
+    <string name="title_touchpad_rotation">触控板方向修正</string>
+    <string name="summary_touchpad_rotation">修复外接触控板（如三星官方触控板键盘）光标移动与双指滚动方向旋转或对调的问题</string>
+    <string name="touchpad_rotation_auto">自动（推荐）</string>
+    <string name="touchpad_rotation_off">关闭</string>
+    <string name="touchpad_rotation_90">顺时针旋转 90°</string>
+    <string name="touchpad_rotation_180">旋转 180°</string>
+    <string name="touchpad_rotation_270">逆时针旋转 90°（270°）</string>
+    <string name="touchpad_rotation_swap_xy">仅交换 X/Y 轴</string>
 </resources>

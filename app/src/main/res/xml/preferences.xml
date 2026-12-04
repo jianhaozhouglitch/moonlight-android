@@ -144,6 +144,13 @@
             android:title="@string/title_checkbox_absolute_mouse_mode"
             android:summary="@string/summary_checkbox_absolute_mouse_mode"
             android:defaultValue="false" />
+        <ListPreference
+            android:key="list_touchpad_rotation"
+            android:title="@string/title_touchpad_rotation"
+            android:summary="@string/summary_touchpad_rotation"
+            android:entries="@array/touchpad_rotation_names"
+            android:entryValues="@array/touchpad_rotation_values"
+            android:defaultValue="auto" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_on_screen_controls_settings"
         android:key="category_onscreen_controls">
