@@ -50,6 +50,7 @@ final class SettingsCatalog {
                 "checkbox_ds5_native_pcm", "checkbox_ds5_controller_speaker")),
         new Group("触摸与鼠标", "触屏、鼠标与实体键盘",
             new Section("鼠标与触屏", "mouse_model_list_axi", "checkbox_touch_stutter_compatibility", "checkbox_mouse_local_cursor",
+                "checkbox_touchpad_auto_rotation", "checkbox_touchpad_pinch_zoom",
                 "checkbox_mouse_nav_buttons", "checkbox_absolute_mouse_mode"),
             new Section("实体键盘与辅助输入", "checkbox_keyboard_esc_opens_game_menu",
                 "checkbox_enable_clear_default_special_button", "import_switch_button_file")),

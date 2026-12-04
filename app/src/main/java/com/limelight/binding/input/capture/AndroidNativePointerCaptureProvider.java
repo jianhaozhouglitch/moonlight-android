@@ -9,19 +9,66 @@ import android.view.InputDevice;
 import android.view.MotionEvent;
 import android.view.View;
 
+import com.limelight.LimeLog;
+
+import java.lang.reflect.Method;
+
 
 // We extend AndroidPointerIconCaptureProvider because we want to also get the
 // pointer icon hiding behavior over our stream view just in case pointer capture
 // is unavailable on this system (ex: DeX, ChromeOS)
 @TargetApi(Build.VERSION_CODES.O)
 public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptureProvider implements InputManager.InputDeviceListener {
+    // Android 17 (API 37) introduced View.requestPointerCapture(int mode) with
+    // POINTER_CAPTURE_MODE_ABSOLUTE = 1 so captured touchpads deliver raw multi-touch
+    // SOURCE_TOUCHPAD coordinates (required for pinch-to-zoom) instead of relative-only deltas.
+    // Use cached reflection so this compiles cleanly against compileSdk 34 while activating
+    // automatically on Android 17+ / One UI 9.0+.
+    private static final int ANDROID_17_API_LEVEL = 37;
+    private static final int POINTER_CAPTURE_MODE_ABSOLUTE = 1;
+    private static final Method REQUEST_POINTER_CAPTURE_WITH_MODE_METHOD = resolveRequestPointerCaptureWithModeMethod();
+
     private final InputManager inputManager;
     private final View targetView;
+    private final boolean preferAbsoluteTouchpadCapture;
+    private boolean absoluteTouchpadCaptureActive;
+
+    private static Method resolveRequestPointerCaptureWithModeMethod() {
+        if (Build.VERSION.SDK_INT < ANDROID_17_API_LEVEL) {
+            return null;
+        }
+        try {
+            return View.class.getMethod("requestPointerCapture", int.class);
+        } catch (NoSuchMethodException e) {
+            return null;
+        }
+    }
 
     public AndroidNativePointerCaptureProvider(Activity activity, View targetView) {
+        this(activity, targetView, false);
+    }
+
+    public AndroidNativePointerCaptureProvider(Activity activity, View targetView, boolean preferAbsoluteTouchpadCapture) {
         super(activity, targetView);
         this.inputManager = activity.getSystemService(InputManager.class);
         this.targetView = targetView;
+        this.preferAbsoluteTouchpadCapture = preferAbsoluteTouchpadCapture;
+    }
+
+    private void requestPointerCaptureInternal() {
+        if (Build.VERSION.SDK_INT >= ANDROID_17_API_LEVEL &&
+                preferAbsoluteTouchpadCapture &&
+                REQUEST_POINTER_CAPTURE_WITH_MODE_METHOD != null) {
+            try {
+                REQUEST_POINTER_CAPTURE_WITH_MODE_METHOD.invoke(targetView, POINTER_CAPTURE_MODE_ABSOLUTE);
+                absoluteTouchpadCaptureActive = true;
+                return;
+            } catch (Exception e) {
+                LimeLog.warning("Falling back to default pointer capture: " + e.getMessage());
+            }
+        }
+        absoluteTouchpadCaptureActive = false;
+        targetView.requestPointerCapture();
     }
 
     public static boolean isCaptureProviderSupported() {
@@ -69,6 +116,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
         // because releasing pointer capture can cause an onInputDeviceChanged() callback
         // for devices with a touchpad (like a DS4 controller).
         inputManager.unregisterInputDeviceListener(this);
+        absoluteTouchpadCaptureActive = false;
         targetView.releasePointerCapture();
     }
 
@@ -81,7 +129,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
 
         // Capture now if we have a capture-capable device
         if (hasCaptureCompatibleInputDevice()) {
-            targetView.requestPointerCapture();
+            requestPointerCaptureInternal();
         }
     }
 
@@ -102,11 +150,21 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
         h.postDelayed(new Runnable() {
             @Override
             public void run() {
-                if (hasCaptureCompatibleInputDevice()) {
-                    targetView.requestPointerCapture();
+                if (isCapturing && !isCursorVisible && hasCaptureCompatibleInputDevice()) {
+                    requestPointerCaptureInternal();
                 }
             }
         }, 500);
+    }
+
+    @Override
+    public boolean hasPointerCapture() {
+        return targetView.hasPointerCapture();
+    }
+
+    @Override
+    public boolean isAbsoluteTouchpadCaptureActive() {
+        return absoluteTouchpadCaptureActive && targetView.hasPointerCapture();
     }
 
     @Override
@@ -145,7 +203,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
     public void onInputDeviceAdded(int deviceId) {
         // Check if we've added a capture-compatible device
         if (!targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
-            targetView.requestPointerCapture();
+            requestPointerCaptureInternal();
         }
     }
 
@@ -153,6 +211,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
     public void onInputDeviceRemoved(int deviceId) {
         // Check if the capture-compatible device was removed
         if (targetView.hasPointerCapture() && !hasCaptureCompatibleInputDevice()) {
+            absoluteTouchpadCaptureActive = false;
             targetView.releasePointerCapture();
         }
     }

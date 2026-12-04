@@ -7,4 +7,8 @@
     <string name="touchpad_rotation_270">270°</string>
     <string name="mouse_rotation_title">实体鼠标方向</string>
     <string name="mouse_rotation_description">校正实体鼠标移动方向，即时生效；角度为逆时针。</string>
+    <string name="title_checkbox_touchpad_auto_rotation">自动校正三星平板触控板方向</string>
+    <string name="summary_checkbox_touchpad_auto_rotation">当触控板方向设为“正常”时，自动检测并校正三星平板键盘保护套触控板的坐标与双指滚动方向</string>
+    <string name="title_checkbox_touchpad_pinch_zoom">外接触控板双指捏合缩放</string>
+    <string name="summary_checkbox_touchpad_pinch_zoom">在支持原始触控板捕获或系统捏合手势的设备上，将物理触控板双指捏合/张开映射为主机 Ctrl+滚轮缩放</string>
 </resources>

@@ -296,6 +296,18 @@
             android:summary="默认外接物理鼠标的光标会被捕获，此选项可显示安卓系统光标"
             android:defaultValue="false" />
 
+        <CheckBoxPreference
+            android:key="checkbox_touchpad_auto_rotation"
+            android:title="@string/title_checkbox_touchpad_auto_rotation"
+            android:summary="@string/summary_checkbox_touchpad_auto_rotation"
+            android:defaultValue="true" />
+
+        <CheckBoxPreference
+            android:key="checkbox_touchpad_pinch_zoom"
+            android:title="@string/title_checkbox_touchpad_pinch_zoom"
+            android:summary="@string/summary_checkbox_touchpad_pinch_zoom"
+            android:defaultValue="true" />
+
 <!--        <CheckBoxPreference-->
 <!--            android:key="checkbox_multi_touch_screen"-->
 <!--            android:title="多点触控屏幕模式"-->
