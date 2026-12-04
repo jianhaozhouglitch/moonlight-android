@@ -7,6 +7,7 @@ import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
+import com.limelight.binding.input.capture.TouchpadGestureHandler;
 import com.limelight.binding.input.capture.TouchpadRotationHelper;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
 import com.limelight.binding.input.touch.RelativeTouchContext;
@@ -61,6 +62,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Rational;
 import android.util.SparseBooleanArray;
 import android.view.Display;
@@ -132,8 +134,22 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private NvApp app;
     private float desiredRefreshRate;
 
+    private static final long SYNTHETIC_CTRL_WATCHDOG_MS = 250L;
+    private static final long SYNTHETIC_CTRL_END_GRACE_MS = 45L;
+
     private InputCaptureProvider inputCaptureProvider;
+    private TouchpadGestureHandler touchpadGestureHandler;
+    private Handler pinchCtrlHandler;
+    private boolean syntheticCtrlHeld = false;
+    private boolean loggedPinchZoom = false;
+    private final Runnable releaseSyntheticCtrlRunnable = new Runnable() {
+        @Override
+        public void run() {
+            releaseSyntheticCtrl();
+        }
+    };
     private final SparseBooleanArray loggedPointerDeviceIds = new SparseBooleanArray();
+    private final SparseBooleanArray loggedScrollDeviceIds = new SparseBooleanArray();
     private int modifierFlags = 0;
     private boolean grabbedInput = true;
     private boolean cursorVisible = false;
@@ -275,7 +291,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
 
-        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this);
+        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this, prefConfig.touchpadPinchZoom);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             streamView.setOnCapturedPointerListener(new View.OnCapturedPointerListener() {
@@ -491,6 +507,51 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 PlatformBinding.getCryptoProvider(this), serverCert);
         controllerHandler = new ControllerHandler(this, conn, this, prefConfig);
         keyboardTranslator = new KeyboardTranslator();
+        pinchCtrlHandler = new Handler(Looper.getMainLooper());
+        touchpadGestureHandler = new TouchpadGestureHandler(new TouchpadGestureHandler.Callbacks() {
+            @Override
+            public void onPointerMove(short deltaX, short deltaY) {
+                releaseSyntheticCtrl();
+                if (prefConfig.absoluteMouseMode) {
+                    conn.sendMouseMoveAsMousePosition(deltaX, deltaY, (short)streamView.getWidth(), (short)streamView.getHeight());
+                }
+                else {
+                    conn.sendMouseMove(deltaX, deltaY);
+                }
+            }
+
+            @Override
+            public void onMouseButtonDown(byte button) {
+                releaseSyntheticCtrl();
+                conn.sendMouseButtonDown(button);
+            }
+
+            @Override
+            public void onMouseButtonUp(byte button) {
+                conn.sendMouseButtonUp(button);
+            }
+
+            @Override
+            public void onScroll(short vScrollDelta, short hScrollDelta) {
+                releaseSyntheticCtrl();
+                if (vScrollDelta != 0) {
+                    conn.sendMouseHighResScroll(vScrollDelta);
+                }
+                if (hScrollDelta != 0) {
+                    conn.sendMouseHighResHScroll(hScrollDelta);
+                }
+            }
+
+            @Override
+            public void onPinchZoom(short wheelDelta) {
+                sendPinchZoomScroll(wheelDelta);
+            }
+
+            @Override
+            public void onPinchEnd() {
+                scheduleSyntheticCtrlRelease(SYNTHETIC_CTRL_END_GRACE_MS);
+            }
+        });
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(keyboardTranslator, null);
@@ -744,6 +805,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     public void onWindowFocusChanged(boolean hasFocus) {
         super.onWindowFocusChanged(hasFocus);
+
+        if (!hasFocus) {
+            resetTouchpadGestureState();
+        }
 
         // We can't guarantee the state of modifiers keys which may have
         // lifted while focus was not on us. Clear the modifier state.
@@ -1039,6 +1104,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     protected void onDestroy() {
         super.onDestroy();
 
+        resetTouchpadGestureState();
+
         if (controllerHandler != null) {
             controllerHandler.destroy();
         }
@@ -1065,6 +1132,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     @Override
     protected void onPause() {
+        resetTouchpadGestureState();
+
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {
@@ -1081,6 +1150,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onStop() {
         super.onStop();
+
+        resetTouchpadGestureState();
 
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
@@ -1162,6 +1233,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             }
         }
         else {
+            resetTouchpadGestureState();
             inputCaptureProvider.disableCapture();
         }
 
@@ -1169,6 +1241,60 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         setMetaKeyCaptureState(grab);
 
         grabbedInput = grab;
+    }
+
+    private void sendPinchZoomScroll(short wheelDelta) {
+        if (wheelDelta == 0 || conn == null || !connected || !grabbedInput || keyboardTranslator == null) {
+            return;
+        }
+        if (!loggedPinchZoom) {
+            loggedPinchZoom = true;
+            LimeLog.info("Touchpad pinch-to-zoom active (wheelDelta=" + wheelDelta + ")");
+        }
+        if (!syntheticCtrlHeld && (modifierFlags & KeyboardPacket.MODIFIER_CTRL) == 0) {
+            short ctrlKey = keyboardTranslator.translate(KeyEvent.KEYCODE_CTRL_LEFT, -1);
+            if (ctrlKey != 0) {
+                syntheticCtrlHeld = true;
+                conn.sendKeyboardInput(ctrlKey, KeyboardPacket.KEY_DOWN,
+                        (byte)(getModifierState() | KeyboardPacket.MODIFIER_CTRL), (byte)0);
+            }
+        }
+        conn.sendMouseHighResScroll(wheelDelta);
+        if (syntheticCtrlHeld) {
+            scheduleSyntheticCtrlRelease(SYNTHETIC_CTRL_WATCHDOG_MS);
+        }
+    }
+
+    private void scheduleSyntheticCtrlRelease(long delayMs) {
+        if (!syntheticCtrlHeld || pinchCtrlHandler == null) {
+            return;
+        }
+        pinchCtrlHandler.removeCallbacks(releaseSyntheticCtrlRunnable);
+        pinchCtrlHandler.postDelayed(releaseSyntheticCtrlRunnable, delayMs);
+    }
+
+    private void releaseSyntheticCtrl() {
+        if (pinchCtrlHandler != null) {
+            pinchCtrlHandler.removeCallbacks(releaseSyntheticCtrlRunnable);
+        }
+        if (!syntheticCtrlHeld) {
+            return;
+        }
+        syntheticCtrlHeld = false;
+        if (conn != null && connected && keyboardTranslator != null &&
+                (modifierFlags & KeyboardPacket.MODIFIER_CTRL) == 0) {
+            short ctrlKey = keyboardTranslator.translate(KeyEvent.KEYCODE_CTRL_LEFT, -1);
+            if (ctrlKey != 0) {
+                conn.sendKeyboardInput(ctrlKey, KeyboardPacket.KEY_UP, getModifierState(), (byte)0);
+            }
+        }
+    }
+
+    private void resetTouchpadGestureState() {
+        if (touchpadGestureHandler != null) {
+            touchpadGestureHandler.reset();
+        }
+        releaseSyntheticCtrl();
     }
 
     private final Runnable toggleGrab = new Runnable() {
@@ -1364,6 +1490,21 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         // Try the keyboard handler if it wasn't handled as a game controller
         if (!handled) {
+            if (syntheticCtrlHeld) {
+                int downKeyCode = event.getKeyCode();
+                if (downKeyCode == KeyEvent.KEYCODE_CTRL_LEFT || downKeyCode == KeyEvent.KEYCODE_CTRL_RIGHT) {
+                    // User physically pressed Ctrl; transfer ownership so physical KEY_UP releases it.
+                    if (pinchCtrlHandler != null) {
+                        pinchCtrlHandler.removeCallbacks(releaseSyntheticCtrlRunnable);
+                    }
+                    syntheticCtrlHeld = false;
+                }
+                else {
+                    // Ensure a non-Ctrl keypress right after pinching never turns into Ctrl+Key.
+                    releaseSyntheticCtrl();
+                }
+            }
+
             // Let this method take duplicate key down events
             if (handleSpecialKeys(event.getKeyCode(), true)) {
                 return true;
@@ -1891,7 +2032,23 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // dealing with a stylus without hover support, our position might be
                 // significantly different than before.
                 PreferenceConfiguration.TouchpadRotation touchpadRotation = null;
-                if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
+                boolean handledRawTouchpad = false;
+                if (prefConfig.touchpadPinchZoom &&
+                        touchpadGestureHandler != null &&
+                        eventSource == InputDevice.SOURCE_TOUCHPAD &&
+                        inputCaptureProvider.hasPointerCapture() &&
+                        !TouchpadRotationHelper.isGamepadDevice(deviceSources)) {
+                    touchpadRotation = getEffectiveTouchpadRotation(event);
+                    handledRawTouchpad = touchpadGestureHandler.handleMotionEvent(event, touchpadRotation);
+                }
+                else if (prefConfig.touchpadPinchZoom &&
+                        touchpadGestureHandler != null &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        event.getClassification() == MotionEvent.CLASSIFICATION_PINCH &&
+                        TouchpadRotationHelper.isTouchpadEvent(event)) {
+                    handledRawTouchpad = touchpadGestureHandler.handleSystemPinchEvent(event);
+                }
+                else if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
                     // Send the deltas straight from the motion event, applying touchpad rotation fix if needed
                     float rawDeltaX = inputCaptureProvider.getRelativeAxisX(event);
                     float rawDeltaY = inputCaptureProvider.getRelativeAxisY(event);
@@ -1954,7 +2111,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     updateMousePosition(view, event);
                 }
 
-                if (event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
+                if (!handledRawTouchpad && event.getActionMasked() == MotionEvent.ACTION_SCROLL) {
                     float rawVScroll = event.getAxisValue(MotionEvent.AXIS_VSCROLL);
                     float rawHScroll = event.getAxisValue(MotionEvent.AXIS_HSCROLL);
                     if (touchpadRotation == null) {
@@ -1965,6 +2122,15 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     short hScrollDelta = TouchpadRotationHelper.clampToShort(
                             TouchpadRotationHelper.transformScrollH(rawHScroll, rawVScroll, touchpadRotation) * 120);
 
+                    int scrollDeviceId = event.getDeviceId();
+                    if (!loggedScrollDeviceIds.get(scrollDeviceId) && (rawHScroll != 0f || rawVScroll != 0f)) {
+                        loggedScrollDeviceIds.put(scrollDeviceId, true);
+                        LimeLog.info("Scroll device id=" + scrollDeviceId +
+                                " rawH=" + rawHScroll + " rawV=" + rawVScroll +
+                                " outH=" + hScrollDelta + " outV=" + vScrollDelta +
+                                " mode=" + touchpadRotation);
+                    }
+
                     // Send the vertical and horizontal scroll packets
                     if (vScrollDelta != 0) {
                         conn.sendMouseHighResScroll(vScrollDelta);
@@ -1972,6 +2138,10 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     if (hScrollDelta != 0) {
                         conn.sendMouseHighResHScroll(hScrollDelta);
                     }
+                }
+
+                if (changedButtons != 0 && syntheticCtrlHeld) {
+                    releaseSyntheticCtrl();
                 }
 
                 if ((changedButtons & MotionEvent.BUTTON_PRIMARY) != 0) {

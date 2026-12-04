@@ -229,52 +229,29 @@ public final class TouchpadRotationHelper {
     }
 
     /**
-     * Transforms horizontal scroll (AXIS_HSCROLL: +H right, AXIS_VSCROLL: +V up).
-     * Because VSCROLL has the opposite Y sign from screen coordinates, rotating by theta
-     * maps (h, v) using the right-handed rotation matrix (identical for both natural and
-     * traditional scrolling).
+     * Transforms horizontal scroll (AXIS_HSCROLL, AXIS_VSCROLL).
+     * Android's RelativeModeGestureConverter emits (rawH, rawV) in the same sign convention
+     * as raw touchpad (x, y). Rotating (rawH, rawV) with transformRelativeX/Y recovers the
+     * physical finger swipe (ux, uy), where +ux is right and +uy is down; Windows natural
+     * horizontal scrolling expects -ux (positive HWHEEL scrolls right / moves content left).
      */
     public static float transformScrollH(float hScroll, float vScroll, TouchpadRotation mode) {
-        if (mode == null) {
+        if (mode == null || mode == TouchpadRotation.OFF || mode == TouchpadRotation.AUTO) {
             return hScroll;
         }
-        switch (mode) {
-            case ROTATE_90:
-                return vScroll;
-            case ROTATE_180:
-                return -hScroll;
-            case ROTATE_270:
-                return -vScroll;
-            case SWAP_XY:
-                return -vScroll;
-            case OFF:
-            case AUTO:
-            default:
-                return hScroll;
-        }
+        return -transformRelativeX(hScroll, vScroll, mode);
     }
 
     /**
-     * Transforms vertical scroll (AXIS_HSCROLL: +H right, AXIS_VSCROLL: +V up).
+     * Transforms vertical scroll (AXIS_HSCROLL, AXIS_VSCROLL).
+     * Rotating (rawH, rawV) with transformRelativeY recovers physical finger swipe +uy (down),
+     * matching Windows natural vertical scrolling (positive WHEEL scrolls up / moves content down).
      */
     public static float transformScrollV(float hScroll, float vScroll, TouchpadRotation mode) {
-        if (mode == null) {
+        if (mode == null || mode == TouchpadRotation.OFF || mode == TouchpadRotation.AUTO) {
             return vScroll;
         }
-        switch (mode) {
-            case ROTATE_90:
-                return -hScroll;
-            case ROTATE_180:
-                return -vScroll;
-            case ROTATE_270:
-                return hScroll;
-            case SWAP_XY:
-                return -hScroll;
-            case OFF:
-            case AUTO:
-            default:
-                return vScroll;
-        }
+        return transformRelativeY(hScroll, vScroll, mode);
     }
 
     public static float transformAbsoluteX(float x, float y, int xMax, int yMax, TouchpadRotation mode) {

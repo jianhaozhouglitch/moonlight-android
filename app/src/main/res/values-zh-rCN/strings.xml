@@ -292,4 +292,6 @@
     <string name="touchpad_rotation_180">旋转 180°</string>
     <string name="touchpad_rotation_270">逆时针旋转 90°（270°）</string>
     <string name="touchpad_rotation_swap_xy">仅交换 X/Y 轴</string>
+    <string name="title_checkbox_touchpad_pinch_zoom">启用触控板双指捏合缩放</string>
+    <string name="summary_checkbox_touchpad_pinch_zoom">在物理触控板上启用多指手势（双指捏合发送 Ctrl+滚轮缩放、双指滚动、轻触点击与双指右键）</string>
 </resources>

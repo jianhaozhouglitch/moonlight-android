@@ -17,11 +17,31 @@ import android.view.View;
 public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptureProvider implements InputManager.InputDeviceListener {
     private final InputManager inputManager;
     private final View targetView;
+    private final boolean useAbsoluteTouchpadCapture;
 
     public AndroidNativePointerCaptureProvider(Activity activity, View targetView) {
+        this(activity, targetView, false);
+    }
+
+    public AndroidNativePointerCaptureProvider(Activity activity, View targetView, boolean useAbsoluteTouchpadCapture) {
         super(activity, targetView);
         this.inputManager = activity.getSystemService(InputManager.class);
         this.targetView = targetView;
+        this.useAbsoluteTouchpadCapture = useAbsoluteTouchpadCapture;
+    }
+
+    private void requestPointerCaptureInternal() {
+        if (useAbsoluteTouchpadCapture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+            targetView.requestPointerCapture(View.POINTER_CAPTURE_MODE_ABSOLUTE);
+        }
+        else {
+            targetView.requestPointerCapture();
+        }
+    }
+
+    @Override
+    public boolean hasPointerCapture() {
+        return targetView.hasPointerCapture();
     }
 
     public static boolean isCaptureProviderSupported() {
@@ -81,7 +101,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
 
         // Capture now if we have a capture-capable device
         if (hasCaptureCompatibleInputDevice()) {
-            targetView.requestPointerCapture();
+            requestPointerCaptureInternal();
         }
     }
 
@@ -103,7 +123,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
             @Override
             public void run() {
                 if (hasCaptureCompatibleInputDevice()) {
-                    targetView.requestPointerCapture();
+                    requestPointerCaptureInternal();
                 }
             }
         }, 500);
@@ -145,7 +165,7 @@ public class AndroidNativePointerCaptureProvider extends AndroidPointerIconCaptu
     public void onInputDeviceAdded(int deviceId) {
         // Check if we've added a capture-compatible device
         if (!targetView.hasPointerCapture() && hasCaptureCompatibleInputDevice()) {
-            targetView.requestPointerCapture();
+            requestPointerCaptureInternal();
         }
     }
 

@@ -151,6 +151,11 @@
             android:entries="@array/touchpad_rotation_names"
             android:entryValues="@array/touchpad_rotation_values"
             android:defaultValue="auto" />
+        <CheckBoxPreference
+            android:key="checkbox_touchpad_pinch_zoom"
+            android:title="@string/title_checkbox_touchpad_pinch_zoom"
+            android:summary="@string/summary_checkbox_touchpad_pinch_zoom"
+            android:defaultValue="true" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_on_screen_controls_settings"
         android:key="category_onscreen_controls">

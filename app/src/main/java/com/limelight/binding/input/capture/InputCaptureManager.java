@@ -1,6 +1,7 @@
 package com.limelight.binding.input.capture;
 
 import android.app.Activity;
+import android.os.Build;
 
 import com.limelight.BuildConfig;
 import com.limelight.LimeLog;
@@ -10,9 +11,18 @@ import com.limelight.binding.input.evdev.EvdevListener;
 
 public class InputCaptureManager {
     public static InputCaptureProvider getInputCaptureProvider(Activity activity, EvdevListener rootListener) {
+        return getInputCaptureProvider(activity, rootListener, false);
+    }
+
+    public static InputCaptureProvider getInputCaptureProvider(Activity activity, EvdevListener rootListener, boolean useAbsoluteTouchpadCapture) {
         if (AndroidNativePointerCaptureProvider.isCaptureProviderSupported()) {
-            LimeLog.info("Using Android O+ native mouse capture");
-            return new AndroidNativePointerCaptureProvider(activity, activity.findViewById(R.id.surfaceView));
+            if (useAbsoluteTouchpadCapture && Build.VERSION.SDK_INT >= Build.VERSION_CODES.CINNAMON_BUN) {
+                LimeLog.info("Using Android O+ native mouse capture (absolute touchpad capture enabled)");
+            }
+            else {
+                LimeLog.info("Using Android O+ native mouse capture");
+            }
+            return new AndroidNativePointerCaptureProvider(activity, activity.findViewById(R.id.surfaceView), useAbsoluteTouchpadCapture);
         }
         // LineageOS implemented broken NVIDIA capture extensions, so avoid using them on root builds.
         // See https://github.com/LineageOS/android_frameworks_base/commit/d304f478a023430f4712dbdc3ee69d9ad02cebd3

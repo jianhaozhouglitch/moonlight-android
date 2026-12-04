@@ -203,6 +203,8 @@
     <string name="summary_checkbox_mouse_nav_buttons">Enabling this option may break right clicking on some buggy devices</string>
     <string name="title_touchpad_rotation">Touchpad orientation fix</string>
     <string name="summary_touchpad_rotation">Fixes rotated or swapped cursor movement and scrolling on external touchpads (such as Samsung keyboard covers)</string>
+    <string name="title_checkbox_touchpad_pinch_zoom">Enable touchpad pinch-to-zoom</string>
+    <string name="summary_checkbox_touchpad_pinch_zoom">Uses multi-touch touchpad gestures for pinch-to-zoom (Ctrl + Scroll), two-finger scrolling, tap-to-click, and two-finger right-click</string>
 
     <string name="category_on_screen_controls_settings">On-screen Controls Settings</string>
     <string name="title_checkbox_show_onscreen_controls">Show on-screen controls</string>
