@@ -32,6 +32,25 @@ public class PreferenceConfiguration {
         SWAP_XY
     }
 
+    public enum TouchpadAcceleration {
+        OFF,
+        LOW,
+        MEDIUM,
+        HIGH
+    }
+
+    public enum TouchpadWindowsGestureMode {
+        NATIVE_PTP_AUTO,
+        SHORTCUT_ONLY,
+        OFF
+    }
+
+    public enum TouchscreenMode {
+        TRACKPAD,
+        NATIVE_MULTITOUCH,
+        ABSOLUTE_MOUSE
+    }
+
     private static final String LEGACY_RES_FPS_PREF_STRING = "list_resolution_fps";
     private static final String LEGACY_ENABLE_51_SURROUND_PREF_STRING = "checkbox_51_surround";
 
@@ -67,7 +86,8 @@ public class PreferenceConfiguration {
     private static final String VIBRATE_FALLBACK_PREF_STRING = "checkbox_vibrate_fallback";
     private static final String VIBRATE_FALLBACK_STRENGTH_PREF_STRING = "seekbar_vibrate_fallback_strength";
     private static final String FLIP_FACE_BUTTONS_PREF_STRING = "checkbox_flip_face_buttons";
-    private static final String TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
+    private static final String LEGACY_TOUCHSCREEN_TRACKPAD_PREF_STRING = "checkbox_touchscreen_trackpad";
+    static final String TOUCHSCREEN_MODE_PREF_STRING = "list_touchscreen_mode";
     private static final String LATENCY_TOAST_PREF_STRING = "checkbox_enable_post_stream_toast";
     private static final String FRAME_PACING_PREF_STRING = "frame_pacing";
     private static final String ABSOLUTE_MOUSE_MODE_PREF_STRING = "checkbox_absolute_mouse_mode";
@@ -79,6 +99,10 @@ public class PreferenceConfiguration {
     private static final String GAMEPAD_MOTION_FALLBACK_PREF_STRING = "checkbox_gamepad_motion_fallback";
     private static final String TOUCHPAD_ROTATION_PREF_STRING = "list_touchpad_rotation";
     private static final String TOUCHPAD_PINCH_ZOOM_PREF_STRING = "checkbox_touchpad_pinch_zoom";
+    private static final String TOUCHPAD_POINTER_SPEED_PREF_STRING = "seekbar_touchpad_pointer_speed";
+    private static final String TOUCHPAD_ACCELERATION_PREF_STRING = "list_touchpad_acceleration";
+    private static final String LEGACY_TOUCHPAD_WINDOWS_GESTURES_PREF_STRING = "checkbox_touchpad_windows_gestures";
+    private static final String TOUCHPAD_WINDOWS_GESTURE_MODE_PREF_STRING = "list_touchpad_windows_gestures";
 
     static final String DEFAULT_RESOLUTION = "1280x720";
     static final String DEFAULT_FPS = "60";
@@ -109,6 +133,7 @@ public class PreferenceConfiguration {
     private static final int DEFAULT_VIBRATE_FALLBACK_STRENGTH = 100;
     private static final boolean DEFAULT_FLIP_FACE_BUTTONS = false;
     private static final boolean DEFAULT_TOUCHSCREEN_TRACKPAD = true;
+    private static final String DEFAULT_TOUCHSCREEN_MODE = "trackpad";
     private static final String DEFAULT_AUDIO_CONFIG = "2"; // Stereo
     private static final boolean DEFAULT_LATENCY_TOAST = false;
     private static final String DEFAULT_FRAME_PACING = "latency";
@@ -121,6 +146,12 @@ public class PreferenceConfiguration {
     private static final boolean DEFAULT_GAMEPAD_MOTION_FALLBACK = false;
     private static final String DEFAULT_TOUCHPAD_ROTATION = "auto";
     private static final boolean DEFAULT_TOUCHPAD_PINCH_ZOOM = true;
+    public static final int MIN_TOUCHPAD_POINTER_SPEED = 20;
+    public static final int MAX_TOUCHPAD_POINTER_SPEED = 200;
+    public static final int DEFAULT_TOUCHPAD_POINTER_SPEED = 100;
+    private static final String DEFAULT_TOUCHPAD_ACCELERATION = "low";
+    private static final boolean DEFAULT_TOUCHPAD_WINDOWS_GESTURES = true;
+    private static final String DEFAULT_TOUCHPAD_WINDOWS_GESTURE_MODE = "native_ptp_auto";
 
     public static final int FRAME_PACING_MIN_LATENCY = 0;
     public static final int FRAME_PACING_BALANCED = 1;
@@ -159,6 +190,7 @@ public class PreferenceConfiguration {
     public boolean vibrateFallbackToDevice;
     public int vibrateFallbackToDeviceStrength;
     public boolean touchscreenTrackpad;
+    public TouchscreenMode touchscreenMode;
     public MoonBridge.AudioConfiguration audioConfiguration;
     public int framePacing;
     public boolean absoluteMouseMode;
@@ -170,6 +202,11 @@ public class PreferenceConfiguration {
     public boolean gamepadMotionSensorsFallbackToDevice;
     public TouchpadRotation touchpadRotation;
     public boolean touchpadPinchZoom;
+    public int touchpadPointerSpeed;
+    public TouchpadAcceleration touchpadAcceleration;
+    public TouchpadWindowsGestureMode touchpadWindowsGestureMode;
+    public boolean touchpadWindowsGestures;
+    public boolean touchpadNativePtp;
 
     public static boolean isNativeResolution(int width, int height) {
         // It's not a native resolution if it matches an existing resolution option
@@ -429,6 +466,74 @@ public class PreferenceConfiguration {
         }
     }
 
+    public static void migrateTouchscreenModePreference(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        if (prefs.contains(LEGACY_TOUCHSCREEN_TRACKPAD_PREF_STRING)) {
+            boolean legacyTrackpad = prefs.getBoolean(LEGACY_TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+            SharedPreferences.Editor editor = prefs.edit()
+                    .remove(LEGACY_TOUCHSCREEN_TRACKPAD_PREF_STRING);
+            if (!prefs.contains(TOUCHSCREEN_MODE_PREF_STRING)) {
+                editor.putString(TOUCHSCREEN_MODE_PREF_STRING, legacyTrackpad ? "trackpad" : "absolute_mouse");
+            }
+            editor.apply();
+        }
+    }
+
+    private static TouchscreenMode getTouchscreenModeValue(Context context) {
+        migrateTouchscreenModePreference(context);
+
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String str = prefs.getString(TOUCHSCREEN_MODE_PREF_STRING, DEFAULT_TOUCHSCREEN_MODE);
+        if (str.equals("native_multitouch")) {
+            return TouchscreenMode.NATIVE_MULTITOUCH;
+        }
+        else if (str.equals("absolute_mouse")) {
+            return TouchscreenMode.ABSOLUTE_MOUSE;
+        }
+        else {
+            return TouchscreenMode.TRACKPAD;
+        }
+    }
+
+    private static TouchpadAcceleration getTouchpadAccelerationValue(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        String str = prefs.getString(TOUCHPAD_ACCELERATION_PREF_STRING, DEFAULT_TOUCHPAD_ACCELERATION);
+        if (str.equals("off")) {
+            return TouchpadAcceleration.OFF;
+        }
+        else if (str.equals("medium")) {
+            return TouchpadAcceleration.MEDIUM;
+        }
+        else if (str.equals("high")) {
+            return TouchpadAcceleration.HIGH;
+        }
+        else {
+            return TouchpadAcceleration.LOW;
+        }
+    }
+
+    private static TouchpadWindowsGestureMode getTouchpadWindowsGestureModeValue(Context context) {
+        SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
+        if (prefs.contains(LEGACY_TOUCHPAD_WINDOWS_GESTURES_PREF_STRING)) {
+            boolean legacyEnabled = prefs.getBoolean(LEGACY_TOUCHPAD_WINDOWS_GESTURES_PREF_STRING, DEFAULT_TOUCHPAD_WINDOWS_GESTURES);
+            SharedPreferences.Editor editor = prefs.edit().remove(LEGACY_TOUCHPAD_WINDOWS_GESTURES_PREF_STRING);
+            if (!prefs.contains(TOUCHPAD_WINDOWS_GESTURE_MODE_PREF_STRING)) {
+                editor.putString(TOUCHPAD_WINDOWS_GESTURE_MODE_PREF_STRING, legacyEnabled ? DEFAULT_TOUCHPAD_WINDOWS_GESTURE_MODE : "off");
+            }
+            editor.apply();
+        }
+        String str = prefs.getString(TOUCHPAD_WINDOWS_GESTURE_MODE_PREF_STRING, DEFAULT_TOUCHPAD_WINDOWS_GESTURE_MODE);
+        if (str.equals("off")) {
+            return TouchpadWindowsGestureMode.OFF;
+        }
+        else if (str.equals("shortcut_only")) {
+            return TouchpadWindowsGestureMode.SHORTCUT_ONLY;
+        }
+        else {
+            return TouchpadWindowsGestureMode.NATIVE_PTP_AUTO;
+        }
+    }
+
     private static TouchpadRotation getTouchpadRotationValue(Context context) {
         SharedPreferences prefs = PreferenceManager.getDefaultSharedPreferences(context);
 
@@ -632,7 +737,8 @@ public class PreferenceConfiguration {
         config.vibrateFallbackToDevice = prefs.getBoolean(VIBRATE_FALLBACK_PREF_STRING, DEFAULT_VIBRATE_FALLBACK);
         config.vibrateFallbackToDeviceStrength = prefs.getInt(VIBRATE_FALLBACK_STRENGTH_PREF_STRING, DEFAULT_VIBRATE_FALLBACK_STRENGTH);
         config.flipFaceButtons = prefs.getBoolean(FLIP_FACE_BUTTONS_PREF_STRING, DEFAULT_FLIP_FACE_BUTTONS);
-        config.touchscreenTrackpad = prefs.getBoolean(TOUCHSCREEN_TRACKPAD_PREF_STRING, DEFAULT_TOUCHSCREEN_TRACKPAD);
+        config.touchscreenMode = getTouchscreenModeValue(context);
+        config.touchscreenTrackpad = (config.touchscreenMode == TouchscreenMode.TRACKPAD);
         config.enableLatencyToast = prefs.getBoolean(LATENCY_TOAST_PREF_STRING, DEFAULT_LATENCY_TOAST);
         config.absoluteMouseMode = prefs.getBoolean(ABSOLUTE_MOUSE_MODE_PREF_STRING, DEFAULT_ABSOLUTE_MOUSE_MODE);
         config.enableAudioFx = prefs.getBoolean(ENABLE_AUDIO_FX_PREF_STRING, DEFAULT_ENABLE_AUDIO_FX);
@@ -642,6 +748,12 @@ public class PreferenceConfiguration {
         config.gamepadMotionSensors = prefs.getBoolean(GAMEPAD_MOTION_SENSORS_PREF_STRING, DEFAULT_GAMEPAD_MOTION_SENSORS);
         config.gamepadMotionSensorsFallbackToDevice = prefs.getBoolean(GAMEPAD_MOTION_FALLBACK_PREF_STRING, DEFAULT_GAMEPAD_MOTION_FALLBACK);
         config.touchpadPinchZoom = prefs.getBoolean(TOUCHPAD_PINCH_ZOOM_PREF_STRING, DEFAULT_TOUCHPAD_PINCH_ZOOM);
+        int rawTouchpadSpeed = prefs.getInt(TOUCHPAD_POINTER_SPEED_PREF_STRING, DEFAULT_TOUCHPAD_POINTER_SPEED);
+        config.touchpadPointerSpeed = Math.max(MIN_TOUCHPAD_POINTER_SPEED, Math.min(MAX_TOUCHPAD_POINTER_SPEED, rawTouchpadSpeed));
+        config.touchpadAcceleration = getTouchpadAccelerationValue(context);
+        config.touchpadWindowsGestureMode = getTouchpadWindowsGestureModeValue(context);
+        config.touchpadWindowsGestures = (config.touchpadWindowsGestureMode != TouchpadWindowsGestureMode.OFF);
+        config.touchpadNativePtp = (config.touchpadWindowsGestureMode == TouchpadWindowsGestureMode.NATIVE_PTP_AUTO);
 
         return config;
     }

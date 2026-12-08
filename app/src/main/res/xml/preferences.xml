@@ -129,11 +129,13 @@
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_input_settings"
         android:key="category_input_settings">
-        <CheckBoxPreference
-            android:key="checkbox_touchscreen_trackpad"
-            android:title="@string/title_checkbox_touchscreen_trackpad"
-            android:summary="@string/summary_checkbox_touchscreen_trackpad"
-            android:defaultValue="true" />
+        <ListPreference
+            android:key="list_touchscreen_mode"
+            android:title="@string/title_touchscreen_mode"
+            android:summary="@string/summary_touchscreen_mode"
+            android:entries="@array/touchscreen_mode_names"
+            android:entryValues="@array/touchscreen_mode_values"
+            android:defaultValue="trackpad" />
         <CheckBoxPreference
             android:key="checkbox_mouse_nav_buttons"
             android:title="@string/title_checkbox_mouse_nav_buttons"
@@ -151,11 +153,36 @@
             android:entries="@array/touchpad_rotation_names"
             android:entryValues="@array/touchpad_rotation_values"
             android:defaultValue="auto" />
+        <com.limelight.preferences.SeekBarPreference
+            android:key="seekbar_touchpad_pointer_speed"
+            android:title="@string/title_seekbar_touchpad_pointer_speed"
+            android:summary="@string/summary_seekbar_touchpad_pointer_speed"
+            android:dialogMessage="@string/summary_seekbar_touchpad_pointer_speed"
+            android:text="@string/suffix_touchpad_pointer_speed"
+            seekbar:min="20"
+            seekbar:step="5"
+            seekbar:keyStep="10"
+            android:max="200"
+            android:defaultValue="100" />
+        <ListPreference
+            android:key="list_touchpad_acceleration"
+            android:title="@string/title_touchpad_acceleration"
+            android:summary="@string/summary_touchpad_acceleration"
+            android:entries="@array/touchpad_acceleration_names"
+            android:entryValues="@array/touchpad_acceleration_values"
+            android:defaultValue="low" />
         <CheckBoxPreference
             android:key="checkbox_touchpad_pinch_zoom"
             android:title="@string/title_checkbox_touchpad_pinch_zoom"
             android:summary="@string/summary_checkbox_touchpad_pinch_zoom"
             android:defaultValue="true" />
+        <ListPreference
+            android:key="list_touchpad_windows_gestures"
+            android:title="@string/title_touchpad_windows_gestures"
+            android:summary="@string/summary_touchpad_windows_gestures"
+            android:entries="@array/touchpad_windows_gestures_names"
+            android:entryValues="@array/touchpad_windows_gestures_values"
+            android:defaultValue="native_ptp_auto" />
     </PreferenceCategory>
     <PreferenceCategory android:title="@string/category_on_screen_controls_settings"
         android:key="category_onscreen_controls">

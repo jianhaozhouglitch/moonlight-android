@@ -7,9 +7,11 @@ import com.limelight.binding.input.ControllerHandler;
 import com.limelight.binding.input.KeyboardTranslator;
 import com.limelight.binding.input.capture.InputCaptureManager;
 import com.limelight.binding.input.capture.InputCaptureProvider;
+import com.limelight.binding.input.capture.TouchpadBridgeClient;
 import com.limelight.binding.input.capture.TouchpadGestureHandler;
 import com.limelight.binding.input.capture.TouchpadRotationHelper;
 import com.limelight.binding.input.touch.AbsoluteTouchContext;
+import com.limelight.binding.input.touch.NativeTouchHandler;
 import com.limelight.binding.input.touch.RelativeTouchContext;
 import com.limelight.binding.input.driver.UsbDriverService;
 import com.limelight.binding.input.evdev.EvdevListener;
@@ -98,8 +100,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         PerfOverlayListener, UsbDriverService.UsbDriverStateListener, View.OnKeyListener {
     private int lastButtonState = 0;
 
-    // Only 2 touches are supported
+    // Only 2 touches are supported for emulated mouse/trackpad modes
     private final TouchContext[] touchContextMap = new TouchContext[2];
+    private NativeTouchHandler nativeTouchHandler;
     private long threeFingerDownTime = 0;
 
     private static final int REFERENCE_HORIZ_RES = 1280;
@@ -134,18 +137,30 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private NvApp app;
     private float desiredRefreshRate;
 
-    private static final long SYNTHETIC_CTRL_WATCHDOG_MS = 250L;
-    private static final long SYNTHETIC_CTRL_END_GRACE_MS = 45L;
+    private static final long SYNTHETIC_CTRL_WATCHDOG_MS = 350L;
+    private static final long SYNTHETIC_CTRL_END_GRACE_MS = 80L;
+    private static final long SYNTHETIC_ALT_WATCHDOG_MS = 4000L;
 
     private InputCaptureProvider inputCaptureProvider;
     private TouchpadGestureHandler touchpadGestureHandler;
+    private TouchpadBridgeClient touchpadBridgeClient;
+    private volatile boolean notifiedPtpBridgeConnected = false;
+    private float relativeTouchpadAccumX = 0f;
+    private float relativeTouchpadAccumY = 0f;
     private Handler pinchCtrlHandler;
     private boolean syntheticCtrlHeld = false;
+    private boolean syntheticAltHeld = false;
     private boolean loggedPinchZoom = false;
     private final Runnable releaseSyntheticCtrlRunnable = new Runnable() {
         @Override
         public void run() {
             releaseSyntheticCtrl();
+        }
+    };
+    private final Runnable releaseSyntheticAltRunnable = new Runnable() {
+        @Override
+        public void run() {
+            releaseSyntheticAlt();
         }
     };
     private final SparseBooleanArray loggedPointerDeviceIds = new SparseBooleanArray();
@@ -291,7 +306,8 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
 
-        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this, prefConfig.touchpadPinchZoom);
+        inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this,
+                prefConfig.touchpadPinchZoom || prefConfig.touchpadWindowsGestures);
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             streamView.setOnCapturedPointerListener(new View.OnCapturedPointerListener() {
@@ -512,6 +528,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void onPointerMove(short deltaX, short deltaY) {
                 releaseSyntheticCtrl();
+                releaseSyntheticAlt();
                 if (prefConfig.absoluteMouseMode) {
                     conn.sendMouseMoveAsMousePosition(deltaX, deltaY, (short)streamView.getWidth(), (short)streamView.getHeight());
                 }
@@ -523,6 +540,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void onMouseButtonDown(byte button) {
                 releaseSyntheticCtrl();
+                releaseSyntheticAlt();
                 conn.sendMouseButtonDown(button);
             }
 
@@ -534,6 +552,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             @Override
             public void onScroll(short vScrollDelta, short hScrollDelta) {
                 releaseSyntheticCtrl();
+                releaseSyntheticAlt();
                 if (vScrollDelta != 0) {
                     conn.sendMouseHighResScroll(vScrollDelta);
                 }
@@ -551,20 +570,95 @@ public class Game extends Activity implements SurfaceHolder.Callback,
             public void onPinchEnd() {
                 scheduleSyntheticCtrlRelease(SYNTHETIC_CTRL_END_GRACE_MS);
             }
-        });
+
+            @Override
+            public void onWindowsGesture(TouchpadGestureHandler.WindowsGesture gesture) {
+                sendWindowsGesture(gesture);
+            }
+
+            @Override
+            public void onAppSwitchStep(boolean forward) {
+                sendAppSwitchStep(forward);
+            }
+
+            @Override
+            public void onAppSwitchEnd() {
+                releaseSyntheticAlt();
+            }
+
+            @Override
+            public void onPtpFrame(int deviceWidthMmX10, int deviceHeightMmX10, TouchpadBridgeClient.Contact[] contacts, int count) {
+                if (touchpadBridgeClient != null && connected && grabbedInput) {
+                    releaseSyntheticCtrl();
+                    releaseSyntheticAlt();
+                    touchpadBridgeClient.sendFrame(deviceWidthMmX10, deviceHeightMmX10, contacts, count);
+                }
+            }
+
+            @Override
+            public void onPtpReset() {
+                if (touchpadBridgeClient != null) {
+                    touchpadBridgeClient.sendReset();
+                }
+            }
+        }, prefConfig.touchpadPointerSpeed, prefConfig.touchpadAcceleration);
+        touchpadGestureHandler.setGestureFeatures(prefConfig.touchpadPinchZoom, prefConfig.touchpadWindowsGestures);
+        if (prefConfig.touchpadNativePtp && host != null && !host.isEmpty()) {
+            final String bridgeHost = host;
+            touchpadBridgeClient = new TouchpadBridgeClient(bridgeHost, TouchpadBridgeClient.DEFAULT_PORT,
+                    new TouchpadBridgeClient.Listener() {
+                        @Override
+                        public void onBridgeStateChanged(final boolean bridgeUp) {
+                            if (touchpadGestureHandler != null) {
+                                touchpadGestureHandler.setNativePtpActive(bridgeUp);
+                            }
+                            LimeLog.info("Windows Precision Touchpad bridge " + (bridgeUp ? "connected" : "disconnected") +
+                                    " (" + bridgeHost + ":" + TouchpadBridgeClient.DEFAULT_PORT + ")");
+                            if (bridgeUp && !notifiedPtpBridgeConnected && !prefConfig.disableWarnings) {
+                                notifiedPtpBridgeConnected = true;
+                                runOnUiThread(new Runnable() {
+                                    @Override
+                                    public void run() {
+                                        if (!isFinishing()) {
+                                            displayTransientMessage(getResources().getString(R.string.touchpad_ptp_bridge_connected));
+                                        }
+                                    }
+                                });
+                            }
+                        }
+                    });
+            touchpadBridgeClient.start();
+        }
 
         InputManager inputManager = (InputManager) getSystemService(Context.INPUT_SERVICE);
         inputManager.registerInputDeviceListener(keyboardTranslator, null);
 
         // Initialize touch contexts
+        if (prefConfig.touchscreenMode == PreferenceConfiguration.TouchscreenMode.NATIVE_MULTITOUCH) {
+            nativeTouchHandler = new NativeTouchHandler(conn, new NativeTouchHandler.HostUnsupportedListener() {
+                @Override
+                public void onHostUnsupported() {
+                    LimeLog.warning("Host does not support native multi-touch; falling back to absolute mouse mode");
+                    if (!prefConfig.disableWarnings) {
+                        runOnUiThread(new Runnable() {
+                            @Override
+                            public void run() {
+                                displayTransientMessage(getResources().getString(R.string.native_touch_unsupported_fallback));
+                            }
+                        });
+                    }
+                }
+            });
+        }
+
         for (int i = 0; i < touchContextMap.length; i++) {
-            if (!prefConfig.touchscreenTrackpad) {
-                touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
-            }
-            else {
+            if (prefConfig.touchscreenMode == PreferenceConfiguration.TouchscreenMode.TRACKPAD) {
                 touchContextMap[i] = new RelativeTouchContext(conn, i,
                         REFERENCE_HORIZ_RES, REFERENCE_VERT_RES,
                         streamView, prefConfig);
+            }
+            else {
+                touchContextMap[i] = new AbsoluteTouchContext(conn, i, streamView);
             }
         }
 
@@ -808,6 +902,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         if (!hasFocus) {
             resetTouchpadGestureState();
+            cancelNativeTouches();
         }
 
         // We can't guarantee the state of modifiers keys which may have
@@ -1105,6 +1200,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onDestroy();
 
         resetTouchpadGestureState();
+        closeTouchpadBridge();
 
         if (controllerHandler != null) {
             controllerHandler.destroy();
@@ -1133,6 +1229,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     @Override
     protected void onPause() {
         resetTouchpadGestureState();
+        cancelNativeTouches();
 
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
@@ -1152,6 +1249,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         super.onStop();
 
         resetTouchpadGestureState();
+        cancelNativeTouches();
 
         SpinnerDialog.closeDialogs(this);
         Dialog.closeDialogs();
@@ -1234,6 +1332,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
         else {
             resetTouchpadGestureState();
+            cancelNativeTouches();
             inputCaptureProvider.disableCapture();
         }
 
@@ -1247,6 +1346,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (wheelDelta == 0 || conn == null || !connected || !grabbedInput || keyboardTranslator == null) {
             return;
         }
+        releaseSyntheticAlt();
         if (!loggedPinchZoom) {
             loggedPinchZoom = true;
             LimeLog.info("Touchpad pinch-to-zoom active (wheelDelta=" + wheelDelta + ")");
@@ -1262,6 +1362,134 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         conn.sendMouseHighResScroll(wheelDelta);
         if (syntheticCtrlHeld) {
             scheduleSyntheticCtrlRelease(SYNTHETIC_CTRL_WATCHDOG_MS);
+        }
+    }
+
+    private void sendWindowsGesture(TouchpadGestureHandler.WindowsGesture gesture) {
+        if (gesture == null || conn == null || !connected || !grabbedInput || keyboardTranslator == null) {
+            return;
+        }
+        LimeLog.info("Touchpad Windows gesture: " + gesture);
+        switch (gesture) {
+            case TASK_VIEW:
+                sendWindowsShortcut(KeyboardPacket.MODIFIER_META, KeyEvent.KEYCODE_TAB);
+                break;
+            case SHOW_DESKTOP:
+                sendWindowsShortcut(KeyboardPacket.MODIFIER_META, KeyEvent.KEYCODE_D);
+                break;
+            case SEARCH:
+                sendWindowsShortcut(KeyboardPacket.MODIFIER_META, KeyEvent.KEYCODE_S);
+                break;
+            case NOTIFICATION_CENTER:
+                sendWindowsShortcut(KeyboardPacket.MODIFIER_META, KeyEvent.KEYCODE_N);
+                break;
+            case VIRTUAL_DESKTOP_PREV:
+                sendWindowsShortcut((byte)(KeyboardPacket.MODIFIER_CTRL | KeyboardPacket.MODIFIER_META),
+                        KeyEvent.KEYCODE_DPAD_LEFT);
+                break;
+            case VIRTUAL_DESKTOP_NEXT:
+                sendWindowsShortcut((byte)(KeyboardPacket.MODIFIER_CTRL | KeyboardPacket.MODIFIER_META),
+                        KeyEvent.KEYCODE_DPAD_RIGHT);
+                break;
+        }
+    }
+
+    private void sendWindowsShortcut(byte requiredModifiers, int primaryKeyCode) {
+        if (conn == null || !connected || !grabbedInput || keyboardTranslator == null) {
+            return;
+        }
+        releaseSyntheticCtrl();
+        releaseSyntheticAlt();
+
+        short primaryKey = keyboardTranslator.translate(primaryKeyCode, -1);
+        if (primaryKey == 0) {
+            return;
+        }
+
+        boolean needCtrl = (requiredModifiers & KeyboardPacket.MODIFIER_CTRL) != 0 &&
+                (modifierFlags & KeyboardPacket.MODIFIER_CTRL) == 0;
+        boolean needAlt = (requiredModifiers & KeyboardPacket.MODIFIER_ALT) != 0 &&
+                (modifierFlags & KeyboardPacket.MODIFIER_ALT) == 0;
+        boolean needShift = (requiredModifiers & KeyboardPacket.MODIFIER_SHIFT) != 0 &&
+                (modifierFlags & KeyboardPacket.MODIFIER_SHIFT) == 0;
+        boolean needMeta = (requiredModifiers & KeyboardPacket.MODIFIER_META) != 0 &&
+                (modifierFlags & KeyboardPacket.MODIFIER_META) == 0;
+
+        short ctrlKey = needCtrl ? keyboardTranslator.translate(KeyEvent.KEYCODE_CTRL_LEFT, -1) : 0;
+        short altKey = needAlt ? keyboardTranslator.translate(KeyEvent.KEYCODE_ALT_LEFT, -1) : 0;
+        short shiftKey = needShift ? keyboardTranslator.translate(KeyEvent.KEYCODE_SHIFT_LEFT, -1) : 0;
+        short metaKey = needMeta ? keyboardTranslator.translate(KeyEvent.KEYCODE_META_LEFT, -1) : 0;
+
+        byte activeMods = getModifierState();
+        if (ctrlKey != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_CTRL;
+            conn.sendKeyboardInput(ctrlKey, KeyboardPacket.KEY_DOWN, activeMods, (byte)0);
+        }
+        if (altKey != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_ALT;
+            conn.sendKeyboardInput(altKey, KeyboardPacket.KEY_DOWN, activeMods, (byte)0);
+        }
+        if (shiftKey != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_SHIFT;
+            conn.sendKeyboardInput(shiftKey, KeyboardPacket.KEY_DOWN, activeMods, (byte)0);
+        }
+        if (metaKey != 0) {
+            activeMods |= KeyboardPacket.MODIFIER_META;
+            conn.sendKeyboardInput(metaKey, KeyboardPacket.KEY_DOWN, activeMods, (byte)0);
+        }
+
+        conn.sendKeyboardInput(primaryKey, KeyboardPacket.KEY_DOWN, activeMods, (byte)0);
+        conn.sendKeyboardInput(primaryKey, KeyboardPacket.KEY_UP, activeMods, (byte)0);
+
+        if (metaKey != 0) {
+            activeMods &= ~KeyboardPacket.MODIFIER_META;
+            conn.sendKeyboardInput(metaKey, KeyboardPacket.KEY_UP, activeMods, (byte)0);
+        }
+        if (shiftKey != 0) {
+            activeMods &= ~KeyboardPacket.MODIFIER_SHIFT;
+            conn.sendKeyboardInput(shiftKey, KeyboardPacket.KEY_UP, activeMods, (byte)0);
+        }
+        if (altKey != 0) {
+            activeMods &= ~KeyboardPacket.MODIFIER_ALT;
+            conn.sendKeyboardInput(altKey, KeyboardPacket.KEY_UP, activeMods, (byte)0);
+        }
+        if (ctrlKey != 0) {
+            activeMods &= ~KeyboardPacket.MODIFIER_CTRL;
+            conn.sendKeyboardInput(ctrlKey, KeyboardPacket.KEY_UP, activeMods, (byte)0);
+        }
+    }
+
+    private void sendAppSwitchStep(boolean forward) {
+        if (conn == null || !connected || !grabbedInput || keyboardTranslator == null) {
+            return;
+        }
+        releaseSyntheticCtrl();
+        if (!syntheticAltHeld && (modifierFlags & KeyboardPacket.MODIFIER_ALT) == 0) {
+            short altKey = keyboardTranslator.translate(KeyEvent.KEYCODE_ALT_LEFT, -1);
+            if (altKey != 0) {
+                syntheticAltHeld = true;
+                conn.sendKeyboardInput(altKey, KeyboardPacket.KEY_DOWN,
+                        (byte)(getModifierState() | KeyboardPacket.MODIFIER_ALT), (byte)0);
+            }
+        }
+        short tabKey = keyboardTranslator.translate(KeyEvent.KEYCODE_TAB, -1);
+        if (tabKey != 0) {
+            byte altMod = (byte)(getModifierState() | KeyboardPacket.MODIFIER_ALT);
+            boolean needShift = !forward && (modifierFlags & KeyboardPacket.MODIFIER_SHIFT) == 0;
+            short shiftKey = needShift ? keyboardTranslator.translate(KeyEvent.KEYCODE_SHIFT_LEFT, -1) : 0;
+            byte stepMods = altMod;
+            if (shiftKey != 0) {
+                stepMods = (byte)(stepMods | KeyboardPacket.MODIFIER_SHIFT);
+                conn.sendKeyboardInput(shiftKey, KeyboardPacket.KEY_DOWN, stepMods, (byte)0);
+            }
+            conn.sendKeyboardInput(tabKey, KeyboardPacket.KEY_DOWN, stepMods, (byte)0);
+            conn.sendKeyboardInput(tabKey, KeyboardPacket.KEY_UP, stepMods, (byte)0);
+            if (shiftKey != 0) {
+                conn.sendKeyboardInput(shiftKey, KeyboardPacket.KEY_UP, altMod, (byte)0);
+            }
+        }
+        if (syntheticAltHeld) {
+            scheduleSyntheticAltRelease(SYNTHETIC_ALT_WATCHDOG_MS);
         }
     }
 
@@ -1290,11 +1518,58 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
+    private void scheduleSyntheticAltRelease(long delayMs) {
+        if (!syntheticAltHeld || pinchCtrlHandler == null) {
+            return;
+        }
+        pinchCtrlHandler.removeCallbacks(releaseSyntheticAltRunnable);
+        pinchCtrlHandler.postDelayed(releaseSyntheticAltRunnable, delayMs);
+    }
+
+    private void releaseSyntheticAlt() {
+        if (pinchCtrlHandler != null) {
+            pinchCtrlHandler.removeCallbacks(releaseSyntheticAltRunnable);
+        }
+        if (!syntheticAltHeld) {
+            return;
+        }
+        syntheticAltHeld = false;
+        if (conn != null && connected && keyboardTranslator != null &&
+                (modifierFlags & KeyboardPacket.MODIFIER_ALT) == 0) {
+            short altKey = keyboardTranslator.translate(KeyEvent.KEYCODE_ALT_LEFT, -1);
+            if (altKey != 0) {
+                conn.sendKeyboardInput(altKey, KeyboardPacket.KEY_UP, getModifierState(), (byte)0);
+            }
+        }
+    }
+
     private void resetTouchpadGestureState() {
         if (touchpadGestureHandler != null) {
             touchpadGestureHandler.reset();
         }
+        if (touchpadBridgeClient != null) {
+            touchpadBridgeClient.sendReset();
+        }
+        relativeTouchpadAccumX = 0f;
+        relativeTouchpadAccumY = 0f;
         releaseSyntheticCtrl();
+        releaseSyntheticAlt();
+    }
+
+    private void closeTouchpadBridge() {
+        if (touchpadGestureHandler != null) {
+            touchpadGestureHandler.setNativePtpActive(false);
+        }
+        if (touchpadBridgeClient != null) {
+            touchpadBridgeClient.close();
+            touchpadBridgeClient = null;
+        }
+    }
+
+    private void cancelNativeTouches() {
+        if (nativeTouchHandler != null) {
+            nativeTouchHandler.cancelAllTouches();
+        }
     }
 
     private final Runnable toggleGrab = new Runnable() {
@@ -1502,6 +1777,20 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 else {
                     // Ensure a non-Ctrl keypress right after pinching never turns into Ctrl+Key.
                     releaseSyntheticCtrl();
+                }
+            }
+            if (syntheticAltHeld) {
+                int downKeyCode = event.getKeyCode();
+                if (downKeyCode == KeyEvent.KEYCODE_ALT_LEFT || downKeyCode == KeyEvent.KEYCODE_ALT_RIGHT) {
+                    // User physically pressed Alt; transfer ownership so physical KEY_UP releases it.
+                    if (pinchCtrlHandler != null) {
+                        pinchCtrlHandler.removeCallbacks(releaseSyntheticAltRunnable);
+                    }
+                    syntheticAltHeld = false;
+                }
+                else {
+                    // Ensure a non-Alt keypress never accidentally turns into Alt+Key.
+                    releaseSyntheticAlt();
                 }
             }
 
@@ -1887,43 +2176,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         }
     }
 
-    private boolean sendTouchEventForPointer(View view, MotionEvent event, byte eventType, int pointerIndex) {
-        float[] normalizedCoords = getStreamViewRelativeNormalizedXY(view, event, pointerIndex);
-        float[] normalizedContactArea = getStreamViewNormalizedContactArea(event, pointerIndex);
-        return conn.sendTouchEvent(eventType, event.getPointerId(pointerIndex),
-                normalizedCoords[0], normalizedCoords[1],
-                getPressureOrDistance(event, pointerIndex),
-                normalizedContactArea[0], normalizedContactArea[1],
-                getRotationDegrees(event, pointerIndex)) != MoonBridge.LI_ERR_UNSUPPORTED;
-    }
-
-    private boolean trySendTouchEvent(View view, MotionEvent event) {
-        byte eventType = getLiTouchTypeFromEvent(event);
-        if (eventType < 0) {
-            return false;
-        }
-
-        if (event.getActionMasked() == MotionEvent.ACTION_MOVE) {
-            // Move events may impact all active pointers
-            for (int i = 0; i < event.getPointerCount(); i++) {
-                if (!sendTouchEventForPointer(view, event, eventType, i)) {
-                    return false;
-                }
-            }
-            return true;
-        }
-        else if (event.getActionMasked() == MotionEvent.ACTION_CANCEL) {
-            // Cancel impacts all active pointers
-            return conn.sendTouchEvent(MoonBridge.LI_TOUCH_EVENT_CANCEL_ALL, 0,
-                    0, 0, 0, 0, 0,
-                    MoonBridge.LI_ROT_UNKNOWN) != MoonBridge.LI_ERR_UNSUPPORTED;
-        }
-        else {
-            // Up, Down, and Hover events are specific to the action index
-            return sendTouchEventForPointer(view, event, eventType, event.getActionIndex());
-        }
-    }
-
     private int getCurrentDisplayRotation() {
         Display display = null;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -2033,7 +2285,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 // significantly different than before.
                 PreferenceConfiguration.TouchpadRotation touchpadRotation = null;
                 boolean handledRawTouchpad = false;
-                if (prefConfig.touchpadPinchZoom &&
+                if ((prefConfig.touchpadPinchZoom || prefConfig.touchpadWindowsGestures) &&
                         touchpadGestureHandler != null &&
                         eventSource == InputDevice.SOURCE_TOUCHPAD &&
                         inputCaptureProvider.hasPointerCapture() &&
@@ -2048,15 +2300,36 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         TouchpadRotationHelper.isTouchpadEvent(event)) {
                     handledRawTouchpad = touchpadGestureHandler.handleSystemPinchEvent(event);
                 }
+                else if (prefConfig.touchpadWindowsGestures &&
+                        touchpadGestureHandler != null &&
+                        Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE &&
+                        event.getClassification() == TouchpadGestureHandler.CLASSIFICATION_MULTI_FINGER_SWIPE &&
+                        TouchpadRotationHelper.isTouchpadEvent(event)) {
+                    touchpadRotation = getEffectiveTouchpadRotation(event);
+                    handledRawTouchpad = touchpadGestureHandler.handleSystemMultiFingerSwipeEvent(event, touchpadRotation);
+                }
                 else if (inputCaptureProvider.eventHasRelativeMouseAxes(event)) {
                     // Send the deltas straight from the motion event, applying touchpad rotation fix if needed
                     float rawDeltaX = inputCaptureProvider.getRelativeAxisX(event);
                     float rawDeltaY = inputCaptureProvider.getRelativeAxisY(event);
                     touchpadRotation = getEffectiveTouchpadRotation(event);
-                    short deltaX = TouchpadRotationHelper.clampToShort(
-                            TouchpadRotationHelper.transformRelativeX(rawDeltaX, rawDeltaY, touchpadRotation));
-                    short deltaY = TouchpadRotationHelper.clampToShort(
-                            TouchpadRotationHelper.transformRelativeY(rawDeltaX, rawDeltaY, touchpadRotation));
+                    float transformedX = TouchpadRotationHelper.transformRelativeX(rawDeltaX, rawDeltaY, touchpadRotation);
+                    float transformedY = TouchpadRotationHelper.transformRelativeY(rawDeltaX, rawDeltaY, touchpadRotation);
+                    short deltaX;
+                    short deltaY;
+                    if (TouchpadRotationHelper.isTouchpadEvent(event)) {
+                        float speedScale = prefConfig.touchpadPointerSpeed / 100.0f;
+                        relativeTouchpadAccumX += transformedX * speedScale;
+                        relativeTouchpadAccumY += transformedY * speedScale;
+                        deltaX = TouchpadRotationHelper.clampToShort(relativeTouchpadAccumX);
+                        deltaY = TouchpadRotationHelper.clampToShort(relativeTouchpadAccumY);
+                        relativeTouchpadAccumX -= deltaX;
+                        relativeTouchpadAccumY -= deltaY;
+                    }
+                    else {
+                        deltaX = TouchpadRotationHelper.clampToShort(transformedX);
+                        deltaY = TouchpadRotationHelper.clampToShort(transformedY);
+                    }
 
                     if (deltaX != 0 || deltaY != 0) {
                         if (prefConfig.absoluteMouseMode) {
@@ -2140,8 +2413,13 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                     }
                 }
 
-                if (changedButtons != 0 && syntheticCtrlHeld) {
-                    releaseSyntheticCtrl();
+                if (changedButtons != 0) {
+                    if (syntheticCtrlHeld) {
+                        releaseSyntheticCtrl();
+                    }
+                    if (syntheticAltHeld) {
+                        releaseSyntheticAlt();
+                    }
                 }
 
                 if ((changedButtons & MotionEvent.BUTTON_PRIMARY) != 0) {
@@ -2240,7 +2518,19 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                         (virtualController.getControllerMode() == VirtualController.ControllerMode.MoveButtons ||
                          virtualController.getControllerMode() == VirtualController.ControllerMode.ResizeButtons)) {
                     // Ignore presses when the virtual controller is being configured
+                    cancelNativeTouches();
                     return true;
+                }
+
+                // Native multi-touch passthrough for Sunshine hosts (supports simultaneous multi-finger
+                // input, Windows touch gestures, and automatic fallback to absolute mouse if unsupported).
+                if (nativeTouchHandler != null && !nativeTouchHandler.isHostUnsupported()) {
+                    if (nativeTouchHandler.handleMotionEvent(view, streamView, event)) {
+                        return true;
+                    }
+                    if (!nativeTouchHandler.isHostUnsupported()) {
+                        return false;
+                    }
                 }
 
                 // If this is the parent view, we'll offset our coordinates to appear as if they
@@ -2274,15 +2564,6 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                     return true;
                 }
-
-                // TODO: Re-enable native touch when have a better solution for handling
-                // cancelled touches from Android gestures and 3 finger taps to activate
-                // the software keyboard.
-                /*if (!prefConfig.touchscreenTrackpad && trySendTouchEvent(view, event)) {
-                    // If this host supports touch events and absolute touch is enabled,
-                    // send it directly as a touch event.
-                    return true;
-                }*/
 
                 TouchContext context = getTouchContext(actionIndex);
                 if (context == null) {
@@ -2470,6 +2751,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
     private void stopConnection() {
         if (connecting || connected) {
+            resetTouchpadGestureState();
+            closeTouchpadBridge();
+            cancelNativeTouches();
             connecting = connected = false;
             updatePipAutoEnter();
 

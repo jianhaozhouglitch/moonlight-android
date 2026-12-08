@@ -276,4 +276,25 @@
     <string name="summary_checkbox_gamepad_motion_fallback">如果您連線的手把或 Android 版本不支援手把感測器，請使用裝置內建的動態感測器。
 \n注意：啟用此選項可能會導致您的手把在主機被辨識為 PlayStation 控制器。</string>
     <string name="title_checkbox_gamepad_motion_fallback">模擬手把動態感測器支援</string>
+    <string name="title_touchscreen_mode">觸控螢幕模式</string>
+    <string name="summary_touchscreen_mode">選擇觸控螢幕的工作方式：觸控板、原生多點觸控螢幕（需 Sunshine 支援）或模擬滑鼠直接點擊</string>
+    <string name="touchscreen_mode_trackpad">觸控板模式</string>
+    <string name="touchscreen_mode_native_multitouch">原生多點觸控螢幕（Sunshine）</string>
+    <string name="touchscreen_mode_absolute_mouse">模擬滑鼠直接點擊</string>
+    <string name="native_touch_unsupported_fallback">主機不支援原生多點觸控，已自動切換為模擬滑鼠直接點擊</string>
+    <string name="title_seekbar_touchpad_pointer_speed">觸控板指標速度</string>
+    <string name="summary_seekbar_touchpad_pointer_speed">調整外接實體觸控板的滑鼠指標移動靈敏度</string>
+    <string name="suffix_touchpad_pointer_speed">%</string>
+    <string name="title_touchpad_acceleration">觸控板指標加速</string>
+    <string name="summary_touchpad_acceleration">調整實體觸控板的指標加速曲線強度（若主機已開啟 Windows 指標精確度，建議選「關閉」或「柔和」）</string>
+    <string name="touchpad_acceleration_off">關閉（等速線性）</string>
+    <string name="touchpad_acceleration_low">柔和（推薦）</string>
+    <string name="touchpad_acceleration_medium">標準</string>
+    <string name="touchpad_acceleration_high">高</string>
+    <string name="title_touchpad_windows_gestures">Windows 觸控板多指手勢</string>
+    <string name="summary_touchpad_windows_gestures">偵測到主機執行 MoonlightPtpBridge 時原生透傳多指精密觸控板輸入（直接套用您在 Windows 設定中自訂的三指/四指手勢與原生縮放），否則自動回退為快捷鍵模擬</string>
+    <string name="touchpad_windows_gestures_native_ptp_auto">原生精密觸控板透傳（自動回退，推薦）</string>
+    <string name="touchpad_windows_gestures_shortcut_only">僅快捷鍵模擬（無需主機橋接）</string>
+    <string name="touchpad_windows_gestures_off">關閉</string>
+    <string name="touchpad_ptp_bridge_connected">已連線 Windows 原生精密觸控板透傳</string>
 </resources>

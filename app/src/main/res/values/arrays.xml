@@ -154,4 +154,39 @@
         <item>270</item>
         <item>swap_xy</item>
     </string-array>
+
+    <string-array name="touchscreen_mode_names">
+        <item>@string/touchscreen_mode_trackpad</item>
+        <item>@string/touchscreen_mode_native_multitouch</item>
+        <item>@string/touchscreen_mode_absolute_mouse</item>
+    </string-array>
+    <string-array name="touchscreen_mode_values" translatable="false">
+        <item>trackpad</item>
+        <item>native_multitouch</item>
+        <item>absolute_mouse</item>
+    </string-array>
+
+    <string-array name="touchpad_acceleration_names">
+        <item>@string/touchpad_acceleration_off</item>
+        <item>@string/touchpad_acceleration_low</item>
+        <item>@string/touchpad_acceleration_medium</item>
+        <item>@string/touchpad_acceleration_high</item>
+    </string-array>
+    <string-array name="touchpad_acceleration_values" translatable="false">
+        <item>off</item>
+        <item>low</item>
+        <item>medium</item>
+        <item>high</item>
+    </string-array>
+
+    <string-array name="touchpad_windows_gestures_names">
+        <item>@string/touchpad_windows_gestures_native_ptp_auto</item>
+        <item>@string/touchpad_windows_gestures_shortcut_only</item>
+        <item>@string/touchpad_windows_gestures_off</item>
+    </string-array>
+    <string-array name="touchpad_windows_gestures_values" translatable="false">
+        <item>native_ptp_auto</item>
+        <item>shortcut_only</item>
+        <item>off</item>
+    </string-array>
 </resources>

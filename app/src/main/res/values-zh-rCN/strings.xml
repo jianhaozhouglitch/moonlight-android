@@ -294,4 +294,25 @@
     <string name="touchpad_rotation_swap_xy">仅交换 X/Y 轴</string>
     <string name="title_checkbox_touchpad_pinch_zoom">启用触控板双指捏合缩放</string>
     <string name="summary_checkbox_touchpad_pinch_zoom">在物理触控板上启用多指手势（双指捏合发送 Ctrl+滚轮缩放、双指滚动、轻触点击与双指右键）</string>
+    <string name="title_touchscreen_mode">触控屏模式</string>
+    <string name="summary_touchscreen_mode">选择触控屏的工作方式：触控板、原生多点触控屏（需 Sunshine 支持）或模拟鼠标直接点击</string>
+    <string name="touchscreen_mode_trackpad">触控板模式</string>
+    <string name="touchscreen_mode_native_multitouch">原生多点触控屏（Sunshine）</string>
+    <string name="touchscreen_mode_absolute_mouse">模拟鼠标直接点击</string>
+    <string name="native_touch_unsupported_fallback">主机不支持原生多点触控，已自动切换为模拟鼠标直接点击</string>
+    <string name="title_seekbar_touchpad_pointer_speed">触控板指针速度</string>
+    <string name="summary_seekbar_touchpad_pointer_speed">调节外接物理触控板的鼠标指针移动灵敏度</string>
+    <string name="suffix_touchpad_pointer_speed">%</string>
+    <string name="title_touchpad_acceleration">触控板指针加速</string>
+    <string name="summary_touchpad_acceleration">调节物理触控板的指针加速曲线强度（若主机已开启 Windows 指针精确度，建议选“关闭”或“柔和”）</string>
+    <string name="touchpad_acceleration_off">关闭（匀速线性）</string>
+    <string name="touchpad_acceleration_low">柔和（推荐）</string>
+    <string name="touchpad_acceleration_medium">标准</string>
+    <string name="touchpad_acceleration_high">高</string>
+    <string name="title_touchpad_windows_gestures">Windows 触控板多指手势</string>
+    <string name="summary_touchpad_windows_gestures">检测到主机运行 MoonlightPtpBridge 时原生透传多指精密触控板输入（直接生效你在 Windows 设置中自定义的三指/四指手势与原生缩放），否则自动回退为快捷键模拟</string>
+    <string name="touchpad_windows_gestures_native_ptp_auto">原生精密触控板透传（自动回退，推荐）</string>
+    <string name="touchpad_windows_gestures_shortcut_only">仅快捷键模拟（无需主机桥接）</string>
+    <string name="touchpad_windows_gestures_off">关闭</string>
+    <string name="touchpad_ptp_bridge_connected">已连接 Windows 原生精密触控板透传</string>
 </resources>

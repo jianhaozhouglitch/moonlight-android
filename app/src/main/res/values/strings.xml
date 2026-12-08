@@ -314,4 +314,27 @@
     <string name="touchpad_rotation_180">Rotate 180°</string>
     <string name="touchpad_rotation_270">Rotate 270° clockwise (90° counter-clockwise)</string>
     <string name="touchpad_rotation_swap_xy">Swap X/Y axes</string>
+
+    <string name="title_touchscreen_mode">Touchscreen mode</string>
+    <string name="summary_touchscreen_mode">Choose whether the touchscreen acts as a trackpad, a native multi-touch screen (Sunshine), or direct mouse input</string>
+    <string name="touchscreen_mode_trackpad">Trackpad mode</string>
+    <string name="touchscreen_mode_native_multitouch">Native multi-touch screen (Sunshine)</string>
+    <string name="touchscreen_mode_absolute_mouse">Direct mouse touch</string>
+    <string name="native_touch_unsupported_fallback">Host does not support native multi-touch; falling back to direct mouse touch</string>
+
+    <string name="title_seekbar_touchpad_pointer_speed">Touchpad pointer speed</string>
+    <string name="summary_seekbar_touchpad_pointer_speed">Adjust cursor movement speed for external physical touchpads</string>
+    <string name="suffix_touchpad_pointer_speed">%</string>
+    <string name="title_touchpad_acceleration">Touchpad pointer acceleration</string>
+    <string name="summary_touchpad_acceleration">Adjust pointer acceleration strength for physical touchpads (set to Off for linear 1:1 tracking)</string>
+    <string name="touchpad_acceleration_off">Off (Linear)</string>
+    <string name="touchpad_acceleration_low">Low (Recommended)</string>
+    <string name="touchpad_acceleration_medium">Medium</string>
+    <string name="touchpad_acceleration_high">High</string>
+    <string name="title_touchpad_windows_gestures">Windows multi-finger touchpad gestures</string>
+    <string name="summary_touchpad_windows_gestures">Pass raw multi-finger touchpad frames natively to Windows 11 via MoonlightPtpBridge (honoring custom Windows touchpad gestures), or fall back to Windows shortcut emulation</string>
+    <string name="touchpad_windows_gestures_native_ptp_auto">Native Precision Touchpad pass-through (Auto fallback)</string>
+    <string name="touchpad_windows_gestures_shortcut_only">Shortcut emulation only (no host bridge)</string>
+    <string name="touchpad_windows_gestures_off">Off</string>
+    <string name="touchpad_ptp_bridge_connected">Native Windows Precision Touchpad pass-through connected</string>
 </resources>
