@@ -125,6 +125,14 @@ android {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
         }
+        zhou {
+            initWith release
+            applicationIdSuffix ".zhou"
+            resValue "string", "app_label", "Moonlight by Zhou"
+            resValue "string", "app_label_root", "Moonlight by Zhou (Root)"
+            signingConfig signingConfigs.debug
+            matchingFallbacks = ['release']
+        }
     }
 
     externalNativeBuild {
