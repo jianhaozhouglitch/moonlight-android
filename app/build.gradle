@@ -128,8 +128,8 @@ android {
         zhou {
             initWith release
             applicationIdSuffix ".zhou"
-            resValue "string", "app_label", "Moonlight by Zhou"
-            resValue "string", "app_label_root", "Moonlight by Zhou (Root)"
+            resValue "string", "app_label", "Zhou\\'s Moonlight"
+            resValue "string", "app_label_root", "Zhou\\'s Moonlight (Root)"
             signingConfig signingConfigs.debug
             matchingFallbacks = ['release']
         }

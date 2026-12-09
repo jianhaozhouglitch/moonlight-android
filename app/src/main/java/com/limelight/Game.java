@@ -140,6 +140,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private static final long SYNTHETIC_CTRL_WATCHDOG_MS = 350L;
     private static final long SYNTHETIC_CTRL_END_GRACE_MS = 80L;
     private static final long SYNTHETIC_ALT_WATCHDOG_MS = 4000L;
+    private static final long LATENCY_OVERLAY_REFRESH_MS = 1000L;
 
     private InputCaptureProvider inputCaptureProvider;
     private TouchpadGestureHandler touchpadGestureHandler;
@@ -180,6 +181,33 @@ public class Game extends Activity implements SurfaceHolder.Callback,
     private TextView notificationOverlayView;
     private int requestedNotificationOverlayVisibility = View.GONE;
     private TextView performanceOverlayView;
+    private TextView latencyOverlayView;
+    private boolean hasLatencyOverlayValue = false;
+    private final Runnable updateLatencyOverlayRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (!connected || prefConfig == null || prefConfig.enablePerfOverlay || latencyOverlayView == null) {
+                return;
+            }
+            long rttInfo = MoonBridge.getEstimatedRttInfo();
+            if (rttInfo != -1L) {
+                int rttMs = (int)(rttInfo >>> 32);
+                if (rttMs >= 0) {
+                    float hostEncodeMs = decoderRenderer != null ? decoderRenderer.getRecentHostProcessingLatencyMs() : 0f;
+                    float clientDecodeMs = decoderRenderer != null ? decoderRenderer.getRecentDecodeLatencyMs() : 0f;
+                    int totalLatencyMs = Math.round(rttMs + hostEncodeMs + clientDecodeMs);
+                    latencyOverlayView.setText(totalLatencyMs + " ms");
+                    hasLatencyOverlayValue = true;
+                    if (!isHidingOverlays) {
+                        latencyOverlayView.setVisibility(View.VISIBLE);
+                    }
+                }
+            }
+            if (pinchCtrlHandler != null && connected) {
+                pinchCtrlHandler.postDelayed(this, LATENCY_OVERLAY_REFRESH_MS);
+            }
+        }
+    };
 
     private MediaCodecDecoderRenderer decoderRenderer;
     private boolean reportedCrash;
@@ -305,6 +333,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         notificationOverlayView = findViewById(R.id.notificationOverlay);
 
         performanceOverlayView = findViewById(R.id.performanceOverlay);
+        latencyOverlayView = findViewById(R.id.latencyOverlay);
 
         inputCaptureProvider = InputCaptureManager.getInputCaptureProvider(this, this,
                 prefConfig.touchpadPinchZoom || prefConfig.touchpadWindowsGestures);
@@ -754,6 +783,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 }
 
                 performanceOverlayView.setVisibility(View.GONE);
+                latencyOverlayView.setVisibility(View.GONE);
                 notificationOverlayView.setVisibility(View.GONE);
 
                 // Disable sensors while in PiP mode
@@ -773,6 +803,9 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
                 if (prefConfig.enablePerfOverlay) {
                     performanceOverlayView.setVisibility(View.VISIBLE);
+                }
+                else if (hasLatencyOverlayValue) {
+                    latencyOverlayView.setVisibility(View.VISIBLE);
                 }
 
                 notificationOverlayView.setVisibility(requestedNotificationOverlayVisibility);
@@ -1201,6 +1234,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
 
         resetTouchpadGestureState();
         closeTouchpadBridge();
+        stopLatencyOverlayUpdates();
 
         if (controllerHandler != null) {
             controllerHandler.destroy();
@@ -1563,6 +1597,12 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (touchpadBridgeClient != null) {
             touchpadBridgeClient.close();
             touchpadBridgeClient = null;
+        }
+    }
+
+    private void stopLatencyOverlayUpdates() {
+        if (pinchCtrlHandler != null) {
+            pinchCtrlHandler.removeCallbacks(updateLatencyOverlayRunnable);
         }
     }
 
@@ -2753,6 +2793,7 @@ public class Game extends Activity implements SurfaceHolder.Callback,
         if (connecting || connected) {
             resetTouchpadGestureState();
             closeTouchpadBridge();
+            stopLatencyOverlayUpdates();
             cancelNativeTouches();
             connecting = connected = false;
             updatePipAutoEnter();
@@ -2941,6 +2982,11 @@ public class Game extends Activity implements SurfaceHolder.Callback,
                 connected = true;
                 connecting = false;
                 updatePipAutoEnter();
+
+                if (!prefConfig.enablePerfOverlay && pinchCtrlHandler != null) {
+                    pinchCtrlHandler.removeCallbacks(updateLatencyOverlayRunnable);
+                    pinchCtrlHandler.postDelayed(updateLatencyOverlayRunnable, 400L);
+                }
 
                 // Hide the mouse cursor now after a short delay.
                 // Doing it before dismissing the spinner seems to be undone

@@ -107,6 +107,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private VideoStats activeWindowVideoStats;
     private VideoStats lastWindowVideoStats;
     private VideoStats globalVideoStats;
+    private volatile float recentDecodeLatencyMs = 0f;
+    private volatile float recentHostProcessingLatencyMs = 0f;
 
     private long lastTimestampUs;
     private int lastFrameNumber;
@@ -1372,10 +1374,20 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Flip stats windows roughly every second
         if (SystemClock.uptimeMillis() >= activeWindowVideoStats.measurementStartTimestamp + 1000) {
+            VideoStats lastTwo = new VideoStats();
+            lastTwo.add(lastWindowVideoStats);
+            lastTwo.add(activeWindowVideoStats);
+
+            float decodeTimeMs = lastTwo.totalFramesReceived > 0
+                    ? (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived
+                    : 0f;
+            recentDecodeLatencyMs = decodeTimeMs;
+            if (lastTwo.framesWithHostProcessingLatency > 0) {
+                recentHostProcessingLatencyMs =
+                        (float)lastTwo.totalHostProcessingLatency / 10.0f / lastTwo.framesWithHostProcessingLatency;
+            }
+
             if (prefs.enablePerfOverlay) {
-                VideoStats lastTwo = new VideoStats();
-                lastTwo.add(lastWindowVideoStats);
-                lastTwo.add(activeWindowVideoStats);
                 VideoStatsFps fps = lastTwo.getFps();
                 String decoder;
 
@@ -1389,7 +1401,6 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     decoder = "(unknown)";
                 }
 
-                float decodeTimeMs = (float)lastTwo.decoderTimeMs / lastTwo.totalFramesReceived;
                 long rttInfo = MoonBridge.getEstimatedRttInfo();
                 StringBuilder sb = new StringBuilder();
                 sb.append(context.getString(R.string.perf_overlay_streamdetails, initialWidth + "x" + initialHeight, fps.totalFps)).append('\n');
@@ -1404,7 +1415,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     sb.append(context.getString(R.string.perf_overlay_hostprocessinglatency,
                             (float)lastTwo.minHostProcessingLatency / 10,
                             (float)lastTwo.maxHostProcessingLatency / 10,
-                            (float)lastTwo.totalHostProcessingLatency / 10 / lastTwo.framesWithHostProcessingLatency)).append('\n');
+                            recentHostProcessingLatencyMs)).append('\n');
                 }
                 sb.append(context.getString(R.string.perf_overlay_dectime, decodeTimeMs));
                 perfListener.onPerfUpdate(sb.toString());
@@ -1769,6 +1780,14 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             return 0;
         }
         return (int)(globalVideoStats.decoderTimeMs / globalVideoStats.totalFramesReceived);
+    }
+
+    public float getRecentDecodeLatencyMs() {
+        return recentDecodeLatencyMs;
+    }
+
+    public float getRecentHostProcessingLatencyMs() {
+        return recentHostProcessingLatencyMs;
     }
 
     static class DecoderHungException extends RuntimeException {

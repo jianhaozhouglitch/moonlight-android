@@ -12,7 +12,7 @@
         android:layout_width="fill_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:layout_alignParentBottom="true"
+        android:layout_above="@+id/footerAttribution"
         android:layout_alignParentTop="true"
         android:layout_toRightOf="@+id/settingsButton"
         android:layout_toEndOf="@+id/settingsButton">
@@ -80,5 +80,20 @@
         android:layout_below="@id/helpButton"
         android:src="@drawable/ic_add"
         style="?android:attr/borderlessButtonStyle"/>
+
+    <TextView
+        android:id="@+id/footerAttribution"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_alignParentBottom="true"
+        android:layout_centerHorizontal="true"
+        android:paddingTop="4dp"
+        android:paddingBottom="8dp"
+        android:text="@string/home_footer_attribution"
+        android:textSize="12sp"
+        android:textColor="#88FFFFFF"
+        android:letterSpacing="0.04"
+        android:clickable="false"
+        android:focusable="false" />
 
 </RelativeLayout>

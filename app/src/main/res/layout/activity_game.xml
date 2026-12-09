@@ -37,6 +37,28 @@
         android:visibility="gone" />
 
     <TextView
+        android:id="@+id/latencyOverlay"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginLeft="8dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginTop="6dp"
+        android:layout_gravity="top|start"
+        android:paddingLeft="5dp"
+        android:paddingRight="5dp"
+        android:paddingTop="1dp"
+        android:paddingBottom="1dp"
+        android:textSize="10sp"
+        android:fontFamily="monospace"
+        android:textColor="#80FFFFFF"
+        android:includeFontPadding="false"
+        android:background="@drawable/latency_badge_bg"
+        android:clickable="false"
+        android:focusable="false"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
+    <TextView
         android:id="@+id/notificationOverlay"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
